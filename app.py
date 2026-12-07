@@ -612,6 +612,7 @@ def api_add_plan():
         db.rollback()
         return jsonify({"error": "Такой план уже есть или нет группы/дисциплины"}), 400
 
+
 @app.get("/api/grades")
 def api_grades():
     raw_semester = request.args.get("semester")
