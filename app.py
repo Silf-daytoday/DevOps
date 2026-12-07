@@ -612,10 +612,20 @@ def api_add_plan():
         db.rollback()
         return jsonify({"error": "Такой план уже есть или нет группы/дисциплины"}), 400
 
-
 @app.get("/api/grades")
 def api_grades():
-    return _list("SELECT * FROM grades")
+    raw_semester = request.args.get("semester")
+    if raw_semester is None:
+        return _list("SELECT * FROM grades")
+    try:
+        semester = as_integer(raw_semester)
+        if not 1 <= semester <= 2_147_483_647:
+            raise ValueError
+    except ValueError:
+        return jsonify({"error": "Некорректный семестр"}), 400
+
+    rows = get_db().execute("SELECT * FROM grades WHERE semester = %s", (semester,)).fetchall()
+    return jsonify([dict(row) for row in rows])
 
 
 @app.post("/api/grades")

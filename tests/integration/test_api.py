@@ -234,3 +234,31 @@ def test_health_failure_redacts_password(client, app_module, monkeypatch, caplog
     assert response.get_json() == {"status": "fail"}
     assert password not in caplog.text and "[redacted]" in caplog.text
     assert client.get("/version").status_code == 200
+
+
+def test_grades_can_be_filtered_by_semester(client, chain):
+    assert client.post("/api/grades", json=grade(chain)).status_code == 201
+    plan = client.post(
+        "/api/plans",
+        json={"group_id": chain["group"], "discipline_id": chain["discipline"], "semester": 6},
+    )
+    assert plan.status_code == 201
+    payload = grade(chain)
+    payload["semester"] = 6
+    assert client.post("/api/grades", json=payload).status_code == 201
+
+    response = client.get("/api/grades")
+    assert response.status_code == 200
+    assert sorted(row["semester"] for row in response.get_json()) == [5, 6]
+
+    for semester, expected in [(5, [5]), (6, [6]), (7, [])]:
+        response = client.get("/api/grades", query_string={"semester": semester})
+        assert response.status_code == 200
+        assert [row["semester"] for row in response.get_json()] == expected
+
+
+@pytest.mark.parametrize("semester", ["", "abc", "0", "-2", "1.5", "2147483648"])
+def test_grade_filter_rejects_invalid_semester(client, semester):
+    response = client.get("/api/grades", query_string={"semester": semester})
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "Некорректный семестр"}
