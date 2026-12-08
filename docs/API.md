@@ -5,8 +5,9 @@
 
 | Метод | Адрес | Что делает | Пример |
 |---|---|---|---|
-| GET | `/health` | SELECT 1 к БД: 200 при успехе, 500 при ошибке | `{"status":"ok"}` или `{"status":"fail"}` |
-| GET | `/version` | Версия из APP_VERSION | `{"version":"0.7.0"}` |
+| GET | `/health` | Проверяет БД и возвращает состояние компонента. HTTP 200 при успехе и HTTP 500 при отказе. | `{"status":"ok","components":{"database":"ok"}}` или `{"status":"fail","components":{"database":"unavailable"}}` |
+| GET | `/metrics` | Счётчики и время ответа HTTP, состояние процесса и число выставленных оценок в формате Prometheus. | `devops_app_running 1` |
+| GET | `/version` | Версия из APP_VERSION | `{"version":"0.8.0"}` |
 | GET | `/` | Веб-интерфейс (формы) | страница HTML |
 | GET/POST | `/api/groups` | Список / создать `{name, year}` | `{"id":1}` |
 | GET/POST | `/api/students` | Список / создать `{fio, group_id, student_no}` | `{"id":1}` |

@@ -26,7 +26,7 @@ COPY requirements.txt requirements-container.txt .
 RUN python -m pip install --no-cache-dir -r requirements-container.txt
 
 # Копируем исходный код
-COPY --chown=app:app app.py domain.py ./
+COPY --chown=app:app app.py domain.py observability.py gunicorn.conf.py ./
 COPY --chown=app:app lr3_tools ./lr3_tools
 COPY --chown=app:app migrations ./migrations
 COPY --chown=app:app scripts ./scripts
