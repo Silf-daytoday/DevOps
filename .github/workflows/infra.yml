@@ -1,0 +1,89 @@
+name: Infrastructure
+
+on:
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Infrastructure environment
+        type: choice
+        options: [lab, integration]
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Ansible configuration
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Ansible
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lr7-validate"
+          "$RUNNER_TEMP/lr7-validate/bin/pip" install -r requirements.txt
+          echo "$RUNNER_TEMP/lr7-validate/bin" >> "$GITHUB_PATH"
+      - name: Validate both environment inventories and the playbook
+        run: |
+          ansible-galaxy collection install -r requirements.yml
+          for target in lab integration; do
+            ansible-inventory -i "inventories/$target/hosts.yml" --graph
+            ansible-playbook -i "inventories/$target/hosts.yml" --syntax-check site.yml
+          done
+
+  apply:
+    name: Apply infrastructure
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, lr7]
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: infrastructure-${{ inputs.environment }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Apply the selected inventory and verify the release
+        env:
+          LR7_TARGET: ${{ inputs.environment }}
+          LR7_PUBLIC_VARS: ${{ vars.LR7_PUBLIC_VARS }}
+          LR7_KNOWN_HOSTS: ${{ vars.LR7_KNOWN_HOSTS }}
+          LR7_SSH_KEY: ${{ secrets.LR7_SSH_KEY }}
+          LR7_VAULT_DATA: ${{ secrets.LR7_VAULT_DATA }}
+          LR7_VAULT_PASSWORD: ${{ secrets.LR7_VAULT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${LR7_PUBLIC_VARS:?Missing LR7_PUBLIC_VARS}"
+          : "${LR7_KNOWN_HOSTS:?Missing LR7_KNOWN_HOSTS}"
+          : "${LR7_SSH_KEY:?Missing LR7_SSH_KEY}"
+          : "${LR7_VAULT_DATA:?Missing LR7_VAULT_DATA}"
+          : "${LR7_VAULT_PASSWORD:?Missing LR7_VAULT_PASSWORD}"
+          umask 077
+          work=$(mktemp -d "$RUNNER_TEMP/devops-lr7.XXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s\n' "$LR7_PUBLIC_VARS" > "$work/vars.json"
+          printf '%s\n' "$LR7_KNOWN_HOSTS" > "$work/known_hosts"
+          printf '%s\n' "$LR7_SSH_KEY" > "$work/key"
+          printf '%s\n' "$LR7_VAULT_DATA" > "$work/vault.yml"
+          printf '%s\n' "$LR7_VAULT_PASSWORD" > "$work/vault-pass"
+          unset LR7_SSH_KEY LR7_VAULT_DATA LR7_VAULT_PASSWORD
+          python3 -m venv "$work/venv"
+          export PATH="$work/venv/bin:$PATH"
+          export ANSIBLE_COLLECTIONS_PATH="$work/collections"
+          pip install -r requirements.txt
+          ansible-galaxy collection install -r requirements.yml
+          ansible-playbook -i "inventories/$LR7_TARGET/hosts.yml" site.yml \
+            --private-key "$work/key" --ssh-common-args "-o UserKnownHostsFile=$work/known_hosts" \
+            --vault-password-file "$work/vault-pass" -e "@$work/vars.json" -e "@$work/vault.yml"

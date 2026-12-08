@@ -1,0 +1,107 @@
+---
+- name: Check existing Docker installation
+  ansible.builtin.command: docker --version
+  register: lr7_docker_cli
+  changed_when: false
+  failed_when: lr7_docker_cli.rc not in [0, 2, 127]
+
+- name: Install host packages
+  ansible.builtin.apt:
+    name: "{{ ['nftables', 'openssh-server'] + (['docker.io', 'docker-compose-v2'] if lr7_docker_cli.rc != 0 else []) }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    install_recommends: false
+
+- name: Start Docker
+  ansible.builtin.systemd_service:
+    name: docker.service
+    enabled: true
+    state: started
+
+- name: Verify the Docker Compose plugin
+  ansible.builtin.command: docker compose version --short
+  register: lr7_compose_version
+  changed_when: false
+  failed_when: lr7_compose_version.rc != 0 or lr7_compose_version.stdout | trim | regex_replace('^v', '') is version('2.18.0', '<')
+
+- name: Create the environment directory
+  ansible.builtin.file:
+    path: "{{ lr7_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Create a non-administrative SSH observer
+  ansible.builtin.user:
+    name: "lr7-{{ lr7_environment }}"
+    shell: /bin/bash
+    groups: ""
+    password_lock: true
+
+- name: Authorize only the designated observer key
+  ansible.posix.authorized_key:
+    user: "lr7-{{ lr7_environment }}"
+    key: "{{ lr7_observer_public_key }}"
+    exclusive: true
+    key_options: restrict
+
+- name: Set the SSH root login policy
+  ansible.builtin.template:
+    src: sshd.conf.j2
+    dest: "/etc/ssh/sshd_config.d/00-devops-lr7-{{ lr7_environment }}.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  register: lr7_sshd_configuration
+
+- name: Validate the effective SSH configuration
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: lr7_sshd_effective
+  changed_when: false
+  failed_when: lr7_sshd_effective.rc != 0 or 'permitrootlogin no' not in lr7_sshd_effective.stdout_lines
+
+- name: Reload SSH after a configuration change
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    state: reloaded
+  when: lr7_sshd_configuration.changed
+
+- name: Render the Docker ingress rules
+  ansible.builtin.template:
+    src: firewall.nft.j2
+    dest: "{{ lr7_root }}/firewall.nft"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: /usr/sbin/nft --check --file %s
+  register: lr7_firewall_configuration
+
+- name: Install the firewall service
+  ansible.builtin.template:
+    src: firewall.service.j2
+    dest: "/etc/systemd/system/{{ lr7_project }}-firewall.service"
+    owner: root
+    group: root
+    mode: "0644"
+  register: lr7_firewall_unit
+
+- name: Read current firewall rules
+  ansible.builtin.command: "nft list table inet devops_lr7_{{ lr7_environment }}"
+  register: lr7_firewall_current
+  changed_when: false
+  failed_when: false
+
+- name: Reconcile the environment firewall
+  ansible.builtin.systemd_service:
+    name: "{{ lr7_project }}-firewall.service"
+    daemon_reload: "{{ lr7_firewall_unit.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if lr7_firewall_configuration.changed or lr7_firewall_unit.changed or lr7_firewall_current.rc != 0 else 'started' }}"
+
+- name: Create the private Docker network for a single-node environment
+  community.docker.docker_network:
+    name: "{{ lr7_project }}"
+    state: present
+  when: lr7_single_node

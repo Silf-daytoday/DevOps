@@ -1,0 +1,54 @@
+services:
+  db:
+    image: {{ lr7_postgres_image }}
+    restart: unless-stopped
+    init: true
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-local=trust --auth-host=scram-sha-256
+    secrets:
+      - postgres_password
+      - db_password
+{% if lr7_single_node %}
+    networks:
+      - private
+{% else %}
+    ports:
+      - "{{ lr7_node_address }}:{{ lr7_db_port }}:5432"
+{% endif %}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - postgres_socket:/var/run/postgresql
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "devops"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    cpus: 1.0
+    mem_limit: 1536m
+    pids_limit: 100
+    stop_grace_period: 1m
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  db_password:
+    file: ./secrets/db_password
+
+volumes:
+  postgres_data:
+  postgres_socket:
+    name: {{ lr7_project }}-socket
+{% if lr7_single_node %}
+
+networks:
+  private:
+    name: {{ lr7_project }}
+    external: true
+{% endif %}

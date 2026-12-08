@@ -1,0 +1,58 @@
+---
+- name: Provision and verify the DevOps environment
+  hosts: app:db
+  become: true
+  any_errors_fatal: true
+  vars:
+    lr7_app_image: jarawaras/devops-app:0eb9fecaf1b6aeff978af77202799221bdb0f1d3
+    lr7_app_version: "0.6.0"
+    lr7_postgres_image: postgres:16.15-bookworm
+    lr7_project: "devops-lr7-{{ lr7_environment }}"
+    lr7_root: "/opt/{{ lr7_project }}"
+    lr7_single_node: "{{ groups['app'][0] == groups['db'][0] }}"
+    lr7_node_address: "{{ lr7_bind_address | default(ansible_host) }}"
+    lr7_app_node_address: "{{ hostvars[groups['app'][0]].lr7_bind_address | default(hostvars[groups['app'][0]].ansible_host) }}"
+    lr7_db_node_address: "{{ hostvars[groups['db'][0]].lr7_bind_address | default(hostvars[groups['db'][0]].ansible_host) }}"
+  pre_tasks:
+    - name: Validate inventory and release settings
+      ansible.builtin.assert:
+        that:
+          - groups['app'] | length == 1
+          - groups['db'] | length == 1
+          - ansible_play_hosts_all | length == (1 if lr7_single_node else 2)
+          - ansible_facts.distribution == 'Ubuntu'
+          - lr7_environment is match('^[a-z][a-z0-9_]{0,20}$')
+          - lr7_app_image is match('^jarawaras/devops-app(:[a-f0-9]{40}|@sha256:[a-f0-9]{64})$')
+          - lr7_app_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+          - lr7_app_port | int >= 1024 and lr7_app_port | int <= 65535
+          - lr7_db_port | int >= 1024 and lr7_db_port | int <= 65535
+          - lr7_client_cidr is match('^[0-9.]+/[0-9]{1,2}$')
+          - lr7_observer_public_key is match('^ssh-ed25519 [A-Za-z0-9+/=]+( .*)?$')
+          - lr7_node_address in ansible_facts.all_ipv4_addresses
+        fail_msg: Verify the inventory, host IPv4 addresses, SSH public key and release settings.
+
+    - name: Validate environment secrets before modifying hosts
+      ansible.builtin.assert:
+        that:
+          - lr7_db_password | length >= 24
+          - lr7_postgres_password | length >= 24
+          - lr7_session_key | length >= 32
+          - lr7_db_password is not search('[\r\n]')
+          - lr7_postgres_password is not search('[\r\n]')
+          - lr7_session_key is not search('[\r\n]')
+      no_log: true
+
+  tasks:
+    - name: Configure Docker, SSH and firewall
+      ansible.builtin.import_role:
+        name: host
+
+    - name: Configure the database and apply release migrations
+      ansible.builtin.import_role:
+        name: database
+      when: inventory_hostname in groups['db']
+
+    - name: Deploy and verify the application
+      ansible.builtin.import_role:
+        name: application
+      when: inventory_hostname in groups['app']
