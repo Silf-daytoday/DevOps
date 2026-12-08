@@ -40,7 +40,7 @@ DB_CONFIG = {
     "row_factory": dict_row,
 }
 PORT = int(os.environ.get("PORT", "5000"))
-APP_VERSION = os.environ.get("APP_VERSION", "0.7.0")
+APP_VERSION = os.environ.get("APP_VERSION", "0.8.0")
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 logging.getLogger("werkzeug").setLevel(logging.WARNING)

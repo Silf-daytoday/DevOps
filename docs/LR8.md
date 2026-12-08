@@ -76,6 +76,16 @@ curl -sS -i http://127.0.0.1:15008/health
 | Этап | Наблюдение |
 |---|---|
 | Staging до выпуска ЛР8 | `/version` → `0.7.0`, `/health` → HTTP 200 и `status=ok`, `/metrics` → HTTP 404. |
-| Staging после выпуска ЛР8 | Заполняется после принятия релизного PR, публикации образа и проверки развёрнутого коммита. |
+| Staging после выпуска ЛР8 | `/version` → `0.8.0`, `/health` → HTTP 200 и `components.database=ok`, `/metrics` и главная страница → HTTP 200. Prometheus собирает метрики приложения и Linux, `probe_success=1`. Grafana доступна. |
+
+[Релиз v0.8.0](https://github.com/Silf-daytoday/DevOps/tree/v0.8.0) и [пайплайн main](https://github.com/Silf-daytoday/DevOps/actions/runs/48155526820). Образ staging опубликован как `jarawaras/devops-app:3323b7c8abd2161ee8150635df0d97f6af9df1d3`.
+
+На staging мониторинг установлен в `/opt/devops-lr8-monitoring`. Для просмотра с Windows откройте туннель к серверу приложения:
+
+```powershell
+ssh -N -L 13000:127.0.0.1:13000 -L 19090:127.0.0.1:19090 -L 15006:127.0.0.1:15006 server@192.168.40.135
+```
+
+Grafana использует порт 13000, Prometheus — 19090, приложение staging — 15006. В браузере откройте `http://127.0.0.1:13000/d/devops-lr8`.
 
 8 декабря 2026 года на `192.168.40.143` проверены восемь панелей Grafana, три активные цели Prometheus и полный инцидент. При остановке учебной PostgreSQL `/health` вернул HTTP 500 и `database=unavailable`. Событие `database_health` указало `OperationalError`, а оповещение стало `firing`. После старта PostgreSQL вернулись HTTP 200 и состояние `inactive`. Тесты правил Prometheus и полный `make verify` прошли.
