@@ -1,0 +1,4 @@
+lr7_environment: integration
+lr7_app_port: 15000
+lr7_db_port: 15432
+lr7_client_cidr: 192.168.40.0/24

@@ -1,0 +1,14 @@
+# Filter published IPv4 ports before Docker rewrites the destination.
+add table inet devops_lr7_{{ lr7_environment }}
+flush table inet devops_lr7_{{ lr7_environment }}
+table inet devops_lr7_{{ lr7_environment }} {
+    chain prerouting {
+        type filter hook prerouting priority -150; policy accept;
+{% if inventory_hostname in groups['app'] %}
+        ip daddr {{ lr7_node_address }} tcp dport {{ lr7_app_port }} ip saddr != {{ lr7_client_cidr }} drop
+{% endif %}
+{% if inventory_hostname in groups['db'] and not lr7_single_node %}
+        ip daddr {{ lr7_node_address }} tcp dport {{ lr7_db_port }} ip saddr != {{ lr7_app_node_address }} drop
+{% endif %}
+    }
+}
