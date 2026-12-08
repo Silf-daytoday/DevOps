@@ -322,6 +322,12 @@ jobs:
       - name: Check container configuration
         run: make container-check
 
+      - name: Check observability configuration and alert rules
+        run: make observability-check
+
+      - name: Verify database outage detection and recovery
+        run: bash monitoring/smoke-check.sh
+
   # 6. Сборка и анализ Docker-образа
   build_scan:
     name: Build and Image Scan

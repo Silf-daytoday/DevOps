@@ -1,8 +1,11 @@
+import json
+import logging
 import os
 import secrets
 
 import psycopg
 import pytest
+from prometheus_client.parser import text_string_to_metric_families
 
 pytestmark = pytest.mark.integration
 
@@ -18,7 +21,7 @@ def grade(chain, **changes):
 
 
 def test_service_addresses(client):
-    assert client.get("/health").get_json() == {"status": "ok"}
+    assert client.get("/health").get_json() == {"status": "ok", "components": {"database": "ok"}}
     assert client.get("/health").status_code == 200
     assert "version" in client.get("/version").get_json()
     assert client.get("/api/docs").is_json
@@ -231,9 +234,44 @@ def test_health_failure_redacts_password(client, app_module, monkeypatch, caplog
     monkeypatch.setattr(app_module, "get_db", fail)
     response = client.get("/health")
     assert response.status_code == 500
-    assert response.get_json() == {"status": "fail"}
-    assert password not in caplog.text and "[redacted]" in caplog.text
+    assert response.get_json() == {"status": "fail", "components": {"database": "unavailable"}}
+    assert password not in caplog.text
+    events = [json.loads(record.getMessage()) for record in caplog.records]
+    assert events[0]["event"] == "database_health"
+    assert events[0]["error_type"] == "OperationalError"
+    assert events[0]["request_id"] == response.headers["X-Request-ID"]
     assert client.get("/version").status_code == 200
+
+
+def test_request_logs_ignore_caller_input(client, caplog):
+    private = "test-only-private-marker"
+    with caplog.at_level(logging.INFO, logger="devops.events"):
+        response = client.get(
+            f"/missing/{private}?password={private}",
+            headers={"Authorization": f"Bearer {private}", "X-Request-ID": private},
+        )
+    assert response.status_code == 404
+    logged = json.loads(caplog.records[-1].getMessage())
+    assert logged["route"] == "<unmatched>"
+    assert logged["request_id"] == response.headers["X-Request-ID"]
+    assert private not in caplog.text
+
+
+def test_metrics_count_only_committed_grades(client, chain):
+    def grade_count():
+        metrics = client.get("/metrics").get_data(as_text=True)
+        assert "devops_app_running 1.0" in metrics
+        return next(
+            sample.value
+            for family in text_string_to_metric_families(metrics)
+            for sample in family.samples
+            if sample.name == "devops_grades_created_total"
+        )
+
+    before = grade_count()
+    assert client.post("/api/grades", json=grade(chain)).status_code == 201
+    assert client.post("/api/grades", json=grade(chain)).status_code == 400
+    assert grade_count() == before + 1
 
 
 def test_grades_can_be_filtered_by_semester(client, chain):

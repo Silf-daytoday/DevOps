@@ -1,0 +1,79 @@
+# Isolated lab stack. Only the demo application is published, on loopback.
+services:
+  db:
+    image: postgres:16.15-bookworm
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-local=trust --auth-host=scram-sha-256
+    secrets: [postgres_password, db_password]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+      - ../deploy/00-create-database.sql:/docker-entrypoint-initdb.d/10-create-database.sql:ro
+      - ../container/db/init/30-set-app-password.sh:/docker-entrypoint-initdb.d/30-set-app-password.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "devops"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+
+  migrate:
+    image: "${OBS_DEMO_IMAGE:-devops-app:lr8-demo}"
+    network_mode: none
+    environment:
+      DB_HOST: /var/run/postgresql
+      DB_NAME: devops
+      DB_USER: postgres
+    volumes:
+      - socket:/var/run/postgresql:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    command: [python, -m, lr3_tools, migrate, --production]
+
+  app:
+    image: "${OBS_DEMO_IMAGE:-devops-app:lr8-demo}"
+    build:
+      context: ..
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:${OBS_DEMO_PORT:-15008}:5000"
+    environment:
+      DB_HOST: db
+      DB_NAME: devops
+      DB_USER: devops_app
+      APP_VERSION: 0.8.0-dev
+    secrets: [db_password, session_key]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export DB_PASSWORD="$$(cat /run/secrets/db_password)"
+        export SECRET_KEY="$$(cat /run/secrets/session_key)"
+        exec gunicorn --bind=0.0.0.0:5000 --workers=2 --error-logfile=- app:app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+networks:
+  default:
+    name: "${OBS_DEMO_NETWORK:-devops-lr8-demo}"
+
+volumes:
+  data:
+  socket:
+
+secrets:
+  postgres_password:
+    file: "${OBS_DEMO_SECRET_DIR:-./secrets}/postgres_password"
+  db_password:
+    file: "${OBS_DEMO_SECRET_DIR:-./secrets}/db_password"
+  session_key:
+    file: "${OBS_DEMO_SECRET_DIR:-./secrets}/session_key"

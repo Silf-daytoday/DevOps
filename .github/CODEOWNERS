@@ -1,5 +1,8 @@
 # Application
 /app.py @JaraWara @Silf-daytoday
+/observability.py @JaraWara @Silf-daytoday
+/gunicorn.conf.py @JaraWara @Silf-daytoday
+/monitoring/ @JaraWara @Silf-daytoday
 /domain.py @JaraWara @Silf-daytoday
 /migrations/ @JaraWara @Silf-daytoday
 /lr3_tools/ @JaraWara @Silf-daytoday

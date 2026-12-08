@@ -13,12 +13,13 @@ from functools import wraps
 
 import click
 import psycopg
-from flask import Flask, g, jsonify, redirect, request, session, url_for
+from flask import g, jsonify, redirect, request, session, url_for
 from psycopg.rows import dict_row
 from werkzeug.exceptions import BadRequest
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from domain import as_integer, grade_context_error, grade_value_error, normalize_comment
+from observability import GRADES, ObservableFlask, event, install
 
 
 # --- Конфигурация через переменные окружения ---
@@ -41,9 +42,11 @@ DB_CONFIG = {
 PORT = int(os.environ.get("PORT", "5000"))
 APP_VERSION = os.environ.get("APP_VERSION", "0.7.0")
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-app = Flask(__name__)
+logging.basicConfig(level=logging.INFO, format="%(message)s")
+logging.getLogger("werkzeug").setLevel(logging.WARNING)
+app = ObservableFlask(__name__)
 app.secret_key = required_env("SECRET_KEY")
+install(app)
 
 
 def get_db():
@@ -121,12 +124,16 @@ def health():
     try:
         db = get_db()
         db.execute("SELECT 1").fetchone()
-        return jsonify({"status": "ok"}), 200
+        return jsonify({"status": "ok", "components": {"database": "ok"}}), 200
     except psycopg.Error as exc:
-        # Причина доступна администратору в journal, пароль из неё удаляется.
-        detail = str(exc).replace(DB_CONFIG["password"], "[redacted]")
-        app.logger.error("Проверка БД не пройдена (%s): %s", type(exc).__name__, detail)
-        return jsonify({"status": "fail"}), 500
+        event(
+            logging.ERROR,
+            "database_health",
+            "failed",
+            component="database",
+            error_type=type(exc).__name__,
+        )
+        return jsonify({"status": "fail", "components": {"database": "unavailable"}}), 500
 
 
 @app.get("/version")
@@ -441,10 +448,11 @@ def web_add_grade():
             form_int("value"),
             comment,
         ),
+        on_success=GRADES.inc,
     )
 
 
-def _web_create(sql, params):
+def _web_create(sql, params, on_success=None):
     db = get_db()
     try:
         db.execute(sql, params)
@@ -456,6 +464,8 @@ def _web_create(sql, params):
             "<div class='error'>Запись уже существует или нарушает связи данных</div>"
             "<a class='btn' href='/'>Назад</a>",
         ), 400
+    if on_success:
+        on_success()
     return redirect(url_for("index"))
 
 
@@ -656,6 +666,7 @@ def api_add_grade():
         )
         new_id = cur.fetchone()["id"]
         db.commit()
+        GRADES.inc()
         return jsonify({"id": new_id}), 201
     except psycopg.IntegrityError:
         db.rollback()
