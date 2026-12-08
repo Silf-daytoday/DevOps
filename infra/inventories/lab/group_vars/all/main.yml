@@ -1,0 +1,3 @@
+lr7_environment: lab
+lr7_app_port: 5000
+lr7_db_port: 5432

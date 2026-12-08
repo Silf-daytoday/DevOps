@@ -19,7 +19,9 @@
 # CI/CD
 /.github/workflows/ @JaraWara @Silf-daytoday
 /.github/CODEOWNERS @JaraWara @Silf-daytoday
+/infra/ @JaraWara @Silf-daytoday
 
 # Documentation
 /docs/RULES.md @JaraWara @Silf-daytoday
 /docs/CI_CD.md @JaraWara @Silf-daytoday
+/docs/LR7.md @JaraWara @Silf-daytoday

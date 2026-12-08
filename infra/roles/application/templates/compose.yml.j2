@@ -1,0 +1,53 @@
+services:
+  app:
+    image: {{ lr7_app_image }}
+    user: "10001:10001"
+    restart: unless-stopped
+    init: true
+    environment:
+      DB_HOST: "{{ 'db' if lr7_single_node else lr7_db_node_address }}"
+      DB_PORT: "{{ 5432 if lr7_single_node else lr7_db_port }}"
+      DB_NAME: devops
+      DB_USER: devops_app
+      PORT: "5000"
+      APP_VERSION: "{{ lr7_app_version }}"
+    secrets:
+      - db_password
+      - session_key
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export DB_PASSWORD="$$(cat /run/secrets/db_password)"
+        export SECRET_KEY="$$(cat /run/secrets/session_key)"
+        exec gunicorn --bind=0.0.0.0:5000 --workers=2 --graceful-timeout=30 \
+          --timeout=60 --access-logfile=- --error-logfile=- app:app
+    ports:
+      - "{{ lr7_node_address }}:{{ lr7_app_port }}:5000"
+{% if lr7_single_node %}
+    networks:
+      - private
+{% endif %}
+    cpus: 1.0
+    mem_limit: 1g
+    pids_limit: 100
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 40s
+
+secrets:
+  db_password:
+    file: ./secrets/db_password
+  session_key:
+    file: ./secrets/session_key
+{% if lr7_single_node %}
+
+networks:
+  private:
+    name: {{ lr7_project }}
+    external: true
+{% endif %}

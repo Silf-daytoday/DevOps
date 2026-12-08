@@ -1,0 +1,12 @@
+[Unit]
+Description=DevOps LR7 ingress firewall ({{ lr7_environment }})
+After=nftables.service ufw.service firewalld.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft --file {{ lr7_root }}/firewall.nft
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

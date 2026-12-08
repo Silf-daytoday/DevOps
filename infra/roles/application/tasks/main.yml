@@ -1,0 +1,60 @@
+---
+- name: Create the application secrets directory
+  ansible.builtin.file:
+    path: "{{ lr7_root }}/app/secrets"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write application secret files
+  ansible.builtin.copy:
+    content: "{{ item.value }}\n"
+    dest: "{{ lr7_root }}/app/secrets/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "0444"
+  loop:
+    - {name: db_password, value: "{{ lr7_db_password }}"}
+    - {name: session_key, value: "{{ lr7_session_key }}"}
+  register: lr7_app_secrets
+  no_log: true
+  diff: false
+
+- name: Render application Compose configuration
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ lr7_root }}/app/compose.yml"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Start the published application image and wait for its health check
+  community.docker.docker_compose_v2:
+    project_src: "{{ lr7_root }}/app"
+    project_name: "{{ lr7_project }}-app"
+    pull: missing
+    recreate: "{{ 'always' if lr7_app_secrets.changed else 'auto' }}"
+    wait: true
+    wait_timeout: 120
+
+- name: Check database-backed readiness, version and student dashboard
+  ansible.builtin.uri:
+    url: "http://{{ lr7_verify_address | default(lr7_node_address) }}:{{ lr7_app_port }}{{ item }}"
+    return_content: true
+    use_proxy: false
+    timeout: 5
+  loop:
+    - /health
+    - /version
+    - /
+  register: lr7_http
+  delegate_to: localhost
+  become: false
+
+- name: Verify the HTTP responses belong to the configured release
+  ansible.builtin.assert:
+    that:
+      - lr7_http.results[0].json.status == 'ok'
+      - lr7_http.results[1].json.version == lr7_app_version
+      - "'Успеваемость' in lr7_http.results[2].content"
