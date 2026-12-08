@@ -1,0 +1,43 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 10s
+
+tests:
+  - interval: 10s
+    input_series:
+      - series: 'probe_success{job="readiness",instance="http://app:5000/health"}'
+        values: "1 0 0 0 0 1 1"
+      - series: 'up{job="readiness",instance="http://app:5000/health"}'
+        values: "1+0x6"
+      - series: 'node_filesystem_avail_bytes{job="node",mountpoint="/",instance="node:9100"}'
+        values: "5+0x13"
+      - series: 'node_filesystem_size_bytes{job="node",mountpoint="/",instance="node:9100"}'
+        values: "100+0x13"
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: DevOpsApplicationUnavailable
+        exp_alerts: []
+      - eval_time: 40s
+        alertname: DevOpsApplicationUnavailable
+        exp_alerts:
+          - exp_labels:
+              instance: http://app:5000/health
+              job: readiness
+              severity: critical
+            exp_annotations:
+              summary: "DevOps application readiness check failed"
+              description: "Inspect /health, application logs and PostgreSQL on http://app:5000/health."
+      - eval_time: 50s
+        alertname: DevOpsApplicationUnavailable
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: DevOpsHostLowDisk
+        exp_alerts:
+          - exp_labels:
+              instance: node:9100
+              job: node
+              mountpoint: /
+              severity: warning
+            exp_annotations:
+              summary: "Less than 10% free space on the host root filesystem"

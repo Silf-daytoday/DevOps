@@ -1,0 +1,18 @@
+groups:
+  - name: availability
+    rules:
+      - alert: DevOpsApplicationUnavailable
+        expr: probe_success{job="readiness"} == 0 or up{job="readiness"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "DevOps application readiness check failed"
+          description: "Inspect /health, application logs and PostgreSQL on {{ $labels.instance }}."
+      - alert: DevOpsHostLowDisk
+        expr: node_filesystem_avail_bytes{job="node",mountpoint="/"} / node_filesystem_size_bytes{job="node",mountpoint="/"} < 0.1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Less than 10% free space on the host root filesystem"
